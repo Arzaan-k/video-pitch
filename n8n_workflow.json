@@ -1,0 +1,160 @@
+{
+  "name": "PitchCraft Pro Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "create-video",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4-turbo"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{\"role\": \"system\", \"content\": \"Analyze this codebase...\"}, {\"role\": \"user\", \"content\": $json.body.githubUrl}] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Step 1: Codebase Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.elevenlabs.io/v1/conversational-ai",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "xi-api-key",
+              "value": "{{ $env.ELEVENLABS_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "claude-sonnet-4-20250514"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{\"role\": \"user\", \"content\": \"Generate script...\"}] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Step 2: Generate Script",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+         "method": "POST",
+         "url": "={{ $env.CONVEX_SITE_URL }}/webhook/update-status",
+         "sendBody": true,
+         "bodyParameters": {
+             "parameters": [
+                 {
+                     "name": "projectId",
+                     "value": "={{ $json.body.projectId }}"
+                 },
+                 {
+                     "name": "status",
+                     "value": "analyzing_codebase"
+                 }
+             ]
+         }
+      },
+      "name": "Update Status: Analyzing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+          350,
+          100
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Update Status: Analyzing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status: Analyzing": {
+        "main": [
+            [
+                {
+                    "node": "Step 1: Codebase Analysis",
+                    "type": "main",
+                    "index": 0
+                }
+            ]
+        ]
+    },
+    "Step 1: Codebase Analysis": {
+      "main": [
+        [
+          {
+            "node": "Step 2: Generate Script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
