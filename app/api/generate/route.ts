@@ -179,64 +179,77 @@ export async function POST(req: Request) {
                     video_inputs: [{
                         character: {
                             type: "avatar",
-                            avatar_id: "default", // Use default avatar
+                            avatar_id: "Aditya_public_1",
                             avatar_style: "normal"
                         },
                         voice: {
                             type: "text",
                             input_text: asset.text,
-                            voice_id: "en-US-JennyNeural"
+                            voice_id: "2d5b0e6cf36f460aa7fc47e3eee4ba54"
                         }
                     }],
                     dimension: {
                         width: 1280,
                         height: 720
-                    }
+                    },
+                    test: false
                 })
             });
 
             if (!heygenRes.ok) {
                 const errorText = await heygenRes.text();
                 console.error("❌ HeyGen Error Response:", errorText);
-                console.log("⚠️ Skipping HeyGen for demo - using placeholder");
-                break; // Skip to demo video
+                throw new Error(`HeyGen API Error (${heygenRes.status}): ${errorText}`);
             }
 
             const heygenData = await heygenRes.json();
-            const videoId = heygenData.video_id;
+            const videoId = heygenData.data?.video_id;
+
+            if (!videoId) {
+                throw new Error("HeyGen did not return a video_id in response");
+            }
+
+            console.log(`📹 HeyGen video initiated: ${videoId}`);
 
             // Poll for video completion
             let videoUrl = "";
             let attempts = 0;
-            while (!videoUrl && attempts < 30) {
+            const maxAttempts = 60; // 3 minutes
+
+            while (!videoUrl && attempts < maxAttempts) {
                 await new Promise(r => setTimeout(r, 3000));
                 const statusRes = await fetch(`https://api.heygen.com/v1/video_status.get?video_id=${videoId}`, {
                     headers: { "X-Api-Key": process.env.HEYGEN_API_KEY || "" }
                 });
                 const statusData = await statusRes.json();
 
+                console.log(`🔄 HeyGen status check ${attempts + 1}/${maxAttempts}: ${statusData.data?.status || 'unknown'}`);
+
                 if (statusData.data?.status === "completed") {
                     videoUrl = statusData.data.video_url;
+                    console.log(`✅ HeyGen video completed: ${videoUrl}`);
                 } else if (statusData.data?.status === "failed") {
-                    console.error("HeyGen video generation failed");
-                    break;
+                    throw new Error(`HeyGen video generation failed: ${statusData.data?.error || 'Unknown error'}`);
                 }
                 attempts++;
             }
 
-            if (videoUrl) {
-                videoClips.push(videoUrl);
-                console.log(`✅ HeyGen video generated: ${videoUrl}`);
+            if (!videoUrl) {
+                throw new Error(`HeyGen video generation timed out after ${maxAttempts * 3} seconds`);
             }
+
+
+            videoClips.push(videoUrl);
         }
 
         // --- STEP 4: COMPLETE WITH VIDEO ---
         await convex.mutation(api.projects.internalUpdateStatus, { projectId, status: "assembling_video", progress: 90, message: "Preparing final video..." });
 
-        // Use generated video or demo placeholder
-        const finalVideoUrl = videoClips.length > 0
-            ? videoClips[0]
-            : "https://d-id-public-bucket.s3.amazonaws.com/or-roman.mp4"; // Demo fallback
+        // Ensure we have a real generated video - NO FALLBACK
+        if (videoClips.length === 0) {
+            throw new Error("HeyGen failed to generate any video clips. Please check your HEYGEN_API_KEY and try again.");
+        }
+        const finalVideoUrl = videoClips[0];
 
         // --- COMPLETE ---
         await convex.mutation(api.projects.completeProject, {
